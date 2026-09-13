@@ -268,7 +268,7 @@ const Login = () => {
                 <iframe
                     src='https://my.spline.design/nexbotrobotcharacterconcept-Od5WflpjroNUX6I1cGMg9fvj/'
                     frameBorder='0'
-                    className="absolute w-[130%] h-[calc(100%+140px)] -left-[15%] -top-[15px] scale-[0.52] sm:scale-[0.7] lg:scale-100 origin-[50%_30%] lg:origin-center lg:-left-[18%] pointer-events-auto opacity-100"
+                    className="absolute w-[180%] h-[calc(100%+120px)] -left-[40%] -top-[30px] scale-[0.62] origin-[50%_28%] lg:w-[130%] lg:h-[calc(100%+140px)] lg:-left-[18%] lg:-top-[15px] lg:scale-100 lg:origin-center pointer-events-auto opacity-100"
                     title="Interactive 3D Robot Scene"
                     allow="autoplay; fullscreen; vr"
                 ></iframe>
