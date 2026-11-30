@@ -17,7 +17,26 @@ const formatEmployee = (emp) => {
     const kkDoc = docs.find(d => (d.document_type || '').toUpperCase() === 'KK');
     const npwpDoc = docs.find(d => (d.document_type || '').toUpperCase() === 'NPWP');
     const ijazahDoc = docs.find(d => (d.document_type || '').toUpperCase() === 'IJAZAH');
+    const avatarDoc = docs.find(d => ['AVATAR', 'PHOTO'].includes((d.document_type || '').toUpperCase()));
     const detail = (emp.employee_details && (Array.isArray(emp.employee_details) ? emp.employee_details[0] : emp.employee_details)) || {};
+
+    let faceSampleCount = 0;
+    let lightFaceDescriptor = null;
+    if (emp.face_descriptor) {
+        try {
+            const parsed = typeof emp.face_descriptor === 'string' ? JSON.parse(emp.face_descriptor) : emp.face_descriptor;
+            if (Array.isArray(parsed)) {
+                faceSampleCount = Array.isArray(parsed[0]) ? parsed.length : 1;
+            } else if (parsed && typeof parsed === 'object') {
+                faceSampleCount = Array.isArray(parsed.descriptors) ? parsed.descriptors.length : (parsed.count || 1);
+            } else {
+                faceSampleCount = 1;
+            }
+        } catch (e) {
+            faceSampleCount = 1;
+        }
+        lightFaceDescriptor = JSON.stringify({ count: faceSampleCount });
+    }
 
     const formatted = {
         ...emp,
@@ -62,6 +81,9 @@ const formatEmployee = (emp) => {
         gps_access: emp.gps_access ?? true,
         attendance_camera_access: emp.camera_access ?? true,
         attendance_gps_access: emp.gps_access ?? true,
+        profile_photo_url: avatarDoc?.file_url || avatarDoc?.file_path || null,
+        face_descriptor: lightFaceDescriptor,
+        face_sample_count: faceSampleCount,
         ktp_file_url: ktpDoc?.file_url || ktpDoc?.file_path || null,
         kk_file_url: kkDoc?.file_url || kkDoc?.file_path || null,
         npwp_file_url: npwpDoc?.file_url || npwpDoc?.file_path || null,
@@ -1226,11 +1248,14 @@ exports.get_face_samples = async (req, res) => {
         const { id } = req.params;
         const { data: emp, error } = await supabase
             .from('employees')
-            .select('id, nama_lengkap, nomor_pegawai, jabatan, face_descriptor, profile_photo_url')
+            .select('id, nama_lengkap, nomor_pegawai, jabatan, face_descriptor, employee_documents (document_type, file_url)')
             .eq('id', id)
             .single();
 
         if (error || !emp) {
+            if (error && error.code !== 'PGRST116') {
+                console.error('get_face_samples query error:', error);
+            }
             return res.status(404).json({ message: 'Data karyawan tidak ditemukan' });
         }
 
@@ -1241,18 +1266,21 @@ exports.get_face_samples = async (req, res) => {
             try {
                 const parsed = typeof emp.face_descriptor === 'string' ? JSON.parse(emp.face_descriptor) : emp.face_descriptor;
                 if (Array.isArray(parsed)) {
-                    sampleCount = parsed.length;
+                    sampleCount = Array.isArray(parsed[0]) ? parsed.length : 1;
                 } else if (parsed && typeof parsed === 'object') {
-                    sampleCount = Array.isArray(parsed.descriptors) ? parsed.descriptors.length : 1;
-                    images = Array.isArray(parsed.images) ? parsed.images : [];
+                    sampleCount = Array.isArray(parsed.descriptors) ? parsed.descriptors.length : (parsed.count || 1);
+                    images = Array.isArray(parsed.images) ? parsed.images.filter(Boolean) : [];
                 }
             } catch (e) {
                 sampleCount = 1;
             }
         }
 
-        if (images.length === 0 && emp.profile_photo_url) {
-            images = [emp.profile_photo_url];
+        const avatarDoc = (emp.employee_documents || []).find(d =>
+            ['AVATAR', 'PHOTO'].includes((d.document_type || '').toUpperCase())
+        );
+        if (images.length === 0 && avatarDoc?.file_url) {
+            images = [avatarDoc.file_url];
         }
 
         res.json({
@@ -1333,7 +1361,9 @@ exports.save_face_samples = async (req, res) => {
         }
 
         let finalDescriptors = face_descriptors;
-        let finalImages = (face_images && Array.isArray(face_images)) ? face_images : [];
+        let finalImages = (face_images && Array.isArray(face_images))
+            ? face_images.filter(img => typeof img === 'string' && img.trim().length > 0)
+            : [];
 
         if (mode === 'append') {
             const { data: existingEmp } = await supabase
@@ -1349,10 +1379,10 @@ exports.save_face_samples = async (req, res) => {
                     let oldImg = [];
 
                     if (Array.isArray(parsed)) {
-                        oldDesc = parsed;
+                        oldDesc = Array.isArray(parsed[0]) ? parsed : [parsed];
                     } else if (parsed && typeof parsed === 'object') {
                         oldDesc = Array.isArray(parsed.descriptors) ? parsed.descriptors : [];
-                        oldImg = Array.isArray(parsed.images) ? parsed.images : [];
+                        oldImg = Array.isArray(parsed.images) ? parsed.images.filter(Boolean) : [];
                     }
 
                     finalDescriptors = [...oldDesc, ...face_descriptors].slice(0, 15);

@@ -1,0 +1,12 @@
+docs/
+lampiran/
+referensi/
+__pycache__/
+*.pyc
+*.docx
+*.pptx
+*.pdf
+*.xlsx
+~$*
+.git/
+

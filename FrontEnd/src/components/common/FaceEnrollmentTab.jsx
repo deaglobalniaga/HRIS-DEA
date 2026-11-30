@@ -114,6 +114,21 @@ const FaceEnrollmentTab = ({ readOnly = false }) => {
     setIsProcessing(false);
   };
 
+  // Compress preview thumbnail so payloads fit safely inside Vercel's 4.5 MB serverless limit
+  const createCompressedThumbnail = (sourceEl, maxDim = 320, quality = 0.72) => {
+    const srcW = sourceEl.naturalWidth || sourceEl.videoWidth || sourceEl.width || 320;
+    const srcH = sourceEl.naturalHeight || sourceEl.videoHeight || sourceEl.height || 320;
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+    const targetW = Math.max(1, Math.round(srcW * scale));
+    const targetH = Math.max(1, Math.round(srcH * scale));
+    const thumbCanvas = document.createElement('canvas');
+    thumbCanvas.width = targetW;
+    thumbCanvas.height = targetH;
+    const ctx = thumbCanvas.getContext('2d');
+    ctx.drawImage(sourceEl, 0, 0, targetW, targetH);
+    return thumbCanvas.toDataURL('image/jpeg', quality);
+  };
+
   // Helper: Process an HTMLImageElement or Canvas with face-api
   const processImageElement = async (imgEl) => {
     // High-resolution detector settings (inputSize 416) for fine landmark extraction
@@ -147,36 +162,43 @@ const FaceEnrollmentTab = ({ readOnly = false }) => {
 
     setIsProcessing(true);
 
-    for (const file of filesToProcess) {
-      const reader = new FileReader();
-      reader.onload = async (event) => {
-        const dataUrl = event.target.result;
-        const img = new Image();
-        img.src = dataUrl;
-        img.onload = async () => {
-          try {
-            const result = await processImageElement(img);
-            setPhotoSamples(prev => [
-              ...prev,
-              {
-                id: Date.now() + Math.random(),
-                dataUrl,
-                isValid: result.isValid,
-                score: result.score || 0,
-                descriptor: result.descriptor || null,
-                error: result.error || null
-              }
-            ]);
-          } catch (err) {
-            console.error('Process image error:', err);
-          }
+    try {
+      await Promise.all(filesToProcess.map(file => new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onerror = () => resolve();
+        reader.onload = (event) => {
+          const rawDataUrl = event.target.result;
+          const img = new Image();
+          img.onerror = () => resolve();
+          img.onload = async () => {
+            try {
+              const result = await processImageElement(img);
+              const thumbDataUrl = createCompressedThumbnail(img);
+              setPhotoSamples(prev => [
+                ...prev,
+                {
+                  id: Date.now() + Math.random(),
+                  dataUrl: thumbDataUrl,
+                  isValid: result.isValid,
+                  score: result.score || 0,
+                  descriptor: result.descriptor || null,
+                  error: result.error || null
+                }
+              ]);
+            } catch (err) {
+              console.error('Process image error:', err);
+            } finally {
+              resolve();
+            }
+          };
+          img.src = rawDataUrl;
         };
-      };
-      reader.readAsDataURL(file);
+        reader.readAsDataURL(file);
+      })));
+    } finally {
+      setIsProcessing(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
-
-    setIsProcessing(false);
-    if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
   // Capture Photo Snapshot from Live Camera
@@ -195,9 +217,9 @@ const FaceEnrollmentTab = ({ readOnly = false }) => {
       canvas.height = videoEl.videoHeight || 480;
       const ctx = canvas.getContext('2d');
       ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL('image/jpeg');
 
       const result = await processImageElement(canvas);
+      const dataUrl = createCompressedThumbnail(canvas);
 
       if (!result.isValid) {
         addToast('Wajah tidak terdeteksi dalam jepretan kamera. Posisikan wajah Anda tepat di tengah.', 'warning');
@@ -430,14 +452,20 @@ const FaceEnrollmentTab = ({ readOnly = false }) => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
           {filteredEmployees.map(emp => {
             const hasFace = !!emp.face_descriptor;
-            let sampleCount = 0;
-            try {
-              if (hasFace) {
-                const parsed = JSON.parse(emp.face_descriptor);
-                sampleCount = Array.isArray(parsed) ? parsed.length : 1;
+            let sampleCount = emp.face_sample_count || 0;
+            if (!sampleCount && hasFace) {
+              try {
+                const parsed = typeof emp.face_descriptor === 'string' ? JSON.parse(emp.face_descriptor) : emp.face_descriptor;
+                if (Array.isArray(parsed)) {
+                  sampleCount = Array.isArray(parsed[0]) ? parsed.length : 1;
+                } else if (parsed && typeof parsed === 'object') {
+                  sampleCount = Array.isArray(parsed.descriptors) ? parsed.descriptors.length : (parsed.count || 1);
+                } else {
+                  sampleCount = 1;
+                }
+              } catch (e) {
+                sampleCount = 1;
               }
-            } catch (e) {
-              sampleCount = 1;
             }
             const deptName = emp.department || emp.departments?.name || 'Operasional';
 

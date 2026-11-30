@@ -20,3 +20,17 @@ lerna-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+# Python cache & non-web local documents (never deploy)
+__pycache__/
+*.pyc
+*.docx
+*.pptx
+*.pdf
+*.xlsx
+~$*
+lampiran/
+referensi/
+docs/Dokumentasi_*
+docs/assets/dashboard_employee_*
+docs/assets/mobile_*
